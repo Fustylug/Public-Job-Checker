@@ -1,0 +1,59 @@
+name: Amazon job watch
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test run (sends a test alert, saves a screenshot)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: amazon-job-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install browser
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Check for new jobs
+        env:
+          SEARCH_URL: ${{ secrets.SEARCH_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TEST: ${{ inputs.test }}
+        run: python watch.py
+
+      - name: Save debug files (test runs only)
+        if: ${{ always() && inputs.test }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: |
+            debug.png
+            debug.html
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Save seen listings
+        run: |
+          git config user.name "watch-bot"
+          git config user.email "watch-bot@users.noreply.github.com"
+          if [ -f seen.json ]; then git add seen.json; fi
+          git diff --cached --quiet || (git commit -m "update seen listings" && git push)
